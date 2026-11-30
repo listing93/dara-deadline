@@ -300,11 +300,4 @@ python -m http.server 8000 --directory frontend
 - `tests/test_lambdas.py`：用假的 Deadline Cloud 和 DynamoDB 測試 API 和 controller
 - 開網頁時在網址加上 `?mock=1`（http://localhost:8000/?mock=1）就會用假資料，B 可以先做畫面
 
-## 6. 分工建議
 
-| 階段 | A（帳號 + 實驗） | B（網頁 + DARA） |
-|---|---|---|
-| 第 1 週 | 開帳號、建 farm、smoke test | 用 `?mock=1` 改網頁；用 `simulate.py` 調 DARA |
-| 第 2 週 | EXP01、EXP02 → 交 `results/` | 跑 `fit_model.py`，部署 `deploy.ps1` |
-| 第 3 週 | EXP03、EXP04 | 用 smoke job 在網頁上測試 DARA |
-| 第 4 週 | 一起跑 EXP05、`analyze.py`、寫報告 | |
