@@ -107,6 +107,13 @@ def parse_policy(body: dict) -> dict:
 def handler(event, context):
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
     path = event.get("rawPath", "/")
+    # 瀏覽器的 CORS 預檢（preflight）不會帶 token，要直接放行，不然網頁會顯示 Failed to fetch
+    if method == "OPTIONS":
+        return {"statusCode": 204, "body": "", "headers": {
+            "access-control-allow-origin": "*",
+            "access-control-allow-methods": "GET,PUT,POST,DELETE,OPTIONS",
+            "access-control-allow-headers": "content-type,x-dara-token",
+            "access-control-max-age": "600"}}
     if path == "/health":
         return resp(200, {"ok": True, "ts": time.time()})
     if not authorized(event):

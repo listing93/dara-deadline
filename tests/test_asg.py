@@ -99,6 +99,11 @@ class FakeDl:
     def fleet_workers(self, fleet_id):
         return self.workers
 
+    def delete_stopped_workers(self, fleet_id, workers=None):
+        gone = [w["workerId"] for w in (workers or self.workers) if w.get("status") == "STOPPED"]
+        self.workers = [w for w in self.workers if w["workerId"] not in gone]
+        return gone
+
     def busy_workers(self):
         return self.busy
 
@@ -159,6 +164,17 @@ class TestController(unittest.TestCase):
         asc = FakeAsc(["i1", "i2"])
         controller.process_job(dl, FakeStore(), self.policy, MODEL, scaler=Asg("g", client=asc))
         self.assertEqual(asc.terminated(), [])
+
+    def test_stopped_worker_records_are_cleaned_before_scaling(self):
+        # 昨天關掉的 4 台留下 STOPPED 紀錄，會佔滿 fleet 的 4 個名額
+        old = [dict(worker(f"old{k}", f"w-old{k}"), status="STOPPED") for k in range(4)]
+        asc, dl = FakeAsc(desired=0, max_size=0), FakeDl(old)
+        dl.snap = snapshot(remaining=120)
+        entry = controller.process_job(dl, FakeStore(), self.policy, MODEL, now=1000.0,
+                                       scaler=Asg("g", client=asc))
+        self.assertEqual(dl.workers, [])
+        self.assertEqual(asc.desired, 4)
+        self.assertIn("清掉 4 筆", entry["asg"]["actions"][0])
 
     def test_asg_error_does_not_break_decision(self):
         class Broken:

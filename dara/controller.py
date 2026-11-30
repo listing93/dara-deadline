@@ -68,8 +68,16 @@ def scale_fleet(dl: Deadline, scaler: Asg | None, snap: dict, n: int) -> dict | 
             target = min(int(n), r["running"] + r["remaining"])
         fleet_id = os.environ.get("FLEET_ID")
         workers = dl.fleet_workers(fleet_id) if fleet_id else None
+        cleaned = []
+        if workers is not None:
+            # 已停止的 worker 紀錄會佔掉 fleet 的名額，不清掉新機器會註冊不進來
+            cleaned = dl.delete_stopped_workers(fleet_id, workers)
+            workers = [w for w in workers if w.get("workerId") not in cleaned]
         busy = dl.busy_workers() if workers is not None else set()
-        return scaler.reconcile(target, workers, busy)
+        out = scaler.reconcile(target, workers, busy)
+        if cleaned:
+            out["actions"] = [f"清掉 {len(cleaned)} 筆已停止的 worker 紀錄"] + list(out.get("actions", []))
+        return out
     except Exception as e:
         log.exception("調整 ASG 失敗")
         return {"error": f"{type(e).__name__}: {e}"[:500]}

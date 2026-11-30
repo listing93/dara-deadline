@@ -8,6 +8,8 @@ param(
   [string]$StackName = "dara"
 )
 $ErrorActionPreference = "Stop"
+# 範本裡有中文註解；繁中 Windows 預設用 cp950 讀檔會失敗，所以指定 UTF-8
+$env:AWS_CLI_FILE_ENCODING = "UTF-8"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
@@ -38,7 +40,7 @@ New-Item -ItemType Directory -Force $build | Out-Null
 Copy-Item "$Root\common" "$build\common" -Recurse
 Copy-Item "$Root\dara" "$build\dara" -Recurse
 Get-ChildItem $build -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
-python -m pip install --quiet --upgrade boto3 -t $build
+python -m pip install --quiet --disable-pip-version-check --upgrade boto3 -t $build
 if ($LASTEXITCODE -ne 0) { throw "pip install boto3 失敗" }
 
 # 2) 放部署檔的 S3 bucket

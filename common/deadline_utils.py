@@ -93,6 +93,20 @@ class Deadline:
             out.extend(page.get("workers", []))
         return out
 
+    def delete_stopped_workers(self, fleet_id: str, workers: list[dict] | None = None) -> list[str]:
+        """CMF：機器關掉後，worker 紀錄會以 STOPPED 留在 fleet，而且照樣算進 fleet 的 maxWorkerCount。
+        累積到上限後，新開的機器會被拒絕註冊（ConflictException），只會空轉。把這些紀錄刪掉。"""
+        deleted = []
+        for w in (self.fleet_workers(fleet_id) if workers is None else workers):
+            if w.get("status") != "STOPPED":
+                continue
+            try:
+                self.c.delete_worker(farmId=self.farm_id, fleetId=fleet_id, workerId=w["workerId"])
+                deleted.append(w["workerId"])
+            except Exception:  # 剛好被別人刪掉、或狀態剛改變：下一分鐘再試
+                pass
+        return deleted
+
     def active_jobs(self, limit: int = 50) -> list[dict]:
         return [j for j in self.list_jobs(limit=limit) if j.get("taskRunStatus") in ACTIVE_JOB_STATUSES]
 

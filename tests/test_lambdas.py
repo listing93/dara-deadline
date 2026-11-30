@@ -94,6 +94,11 @@ class TestApi(unittest.TestCase):
         self.assertEqual(self.call("GET", "/jobs", token="wrong")[0], 401)
         self.assertEqual(self.call("GET", "/health", token="")[0], 200)
 
+    def test_preflight_without_token(self):
+        r = api.handler(ev("OPTIONS", "/jobs", token=""), None)
+        self.assertEqual(r["statusCode"], 204)
+        self.assertIn("x-dara-token", r["headers"]["access-control-allow-headers"])
+
     def test_list_and_detail(self):
         code, body = self.call("GET", "/jobs")
         self.assertEqual(code, 200)

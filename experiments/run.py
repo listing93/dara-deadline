@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import re
 import shutil
 import statistics
@@ -203,7 +204,17 @@ class Runner:
             raise SystemExit(f"找不到場景檔 {scene}（config.json 的 scene_file）")
         out_dir.mkdir(parents=True, exist_ok=True)
         log(f"送出 {label}（max workers={max_workers}, chunk={chunk}）")
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        # deadline CLI 有些步驟不看 --profile，只看 AWS_PROFILE；沒設的話會去找 EC2 的憑證而卡住
+        env = dict(os.environ)
+        if cfg.get("profile"):
+            env["AWS_PROFILE"] = cfg["profile"]
+        if cfg.get("region"):
+            env["AWS_DEFAULT_REGION"] = cfg["region"]
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               env=env, stdin=subprocess.DEVNULL, timeout=600)
+        except subprocess.TimeoutExpired:
+            raise SystemExit("送出超過 10 分鐘沒反應，請確認 AWS 登入（aws sts get-caller-identity --profile dara）")
         text = (p.stdout or "") + (p.stderr or "")
         ids = re.findall(r"job-[0-9a-f]{32}", text)
         if p.returncode != 0 or not ids:
@@ -414,6 +425,9 @@ def cmd_exp05(rn, args):
                                last_change_ts=submit_ts))
     log(f"已登記到 DARA（{policy['mode']}），controller 每分鐘會檢查一次")
     if rn.cmf:  # 不等 controller（最多 1 分鐘），現在就開機器；之後的增減交給 controller
+        cleaned = rn.dl.delete_stopped_workers(cfg["fleet_id"])
+        if cleaned:
+            log(f"  清掉 {len(cleaned)} 筆已停止的 worker 紀錄（不清的話新機器註冊不進 fleet）")
         out = rn.asg().reconcile(first["n"], None, set())
         log("  ASG：" + ("；".join(out["actions"]) or f"已經有 {out['desired']} 台"))
 

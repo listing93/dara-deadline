@@ -491,6 +491,9 @@ powershell -ExecutionPolicy Bypass -File .\infra\teardown.ps1 -Delete
 | `deadline` 不是內部或外部命令 | Python 套件沒裝 | `pip install -r requirements.txt` |
 | deploy 出現 `AccessDenied ... iam:CreateRole` | 權限少了 1.1 節的內嵌政策 | 請 A 加上 `DaraDeploy` 內嵌政策 |
 | deploy 出現 CloudFront "must be verified" | 新帳號還沒開通 CloudFront | 加 `-NoCloudFront` 重跑 |
+| deploy 出現 `'cp950' codec can't decode` | 繁中 Windows 用 cp950 讀範本裡的中文 | 已修好（`deploy.ps1` 會指定 UTF-8），用最新版再跑一次 |
+| 網頁右上角一直顯示 `Failed to fetch` | 舊版 API 把瀏覽器的 CORS 預檢請求當成沒帶 token 擋掉 | 已修好，用最新版重新部署一次 |
+| 機器開了好幾分鐘，job 一直沒開始算 | 機器關掉後 worker 紀錄會以 STOPPED 留在 fleet，而且照樣佔 fleet 的 4 個名額，新機器註冊不進來 | 新版 DARA 和 `run.py exp05` 開機器前會自動清掉；決策紀錄會寫「清掉 N 筆已停止的 worker 紀錄」 |
 | 按「確認開始」後機器沒開 | 決策紀錄有「ASG 錯誤」，或部署時沒有 `CMF 模式` 那行 | 有 ASG 錯誤：把錯誤訊息貼給我。沒有 CMF 模式：填好 `asg_name`、`fleet_id` 再部署一次 |
 | ASG 的機器突然全部被關 | 朋友的 watchdog（queue 沒有進行中的 job 時才會關），或凌晨 2 點的 NightlyZero | 避開凌晨 2 點；job 進行中 watchdog 不會動 |
 | task 失敗，log 說找不到 Blender 或打不開場景 | `conda_packages` 不是空字串，或場景不是 A 的那個 | `conda_packages` 改成 `""`；場景用 A 給的檔案 |

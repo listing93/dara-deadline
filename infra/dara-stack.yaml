@@ -110,6 +110,13 @@ Resources:
                     - autoscaling:TerminateInstanceInAutoScalingGroup
                   Resource: !Sub 'arn:aws:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/${AsgName}'
                 - !Ref AWS::NoValue
+              # 刪掉已停止的 worker 紀錄（它們會佔掉 fleet 的 maxWorkerCount 名額）
+              - !If
+                - HasAsg
+                - Effect: Allow
+                  Action: deadline:DeleteWorker
+                  Resource: !Sub 'arn:aws:deadline:${AWS::Region}:${AWS::AccountId}:farm/${FarmId}/fleet/${FleetId}/worker/*'
+                - !Ref AWS::NoValue
 
   # ---------------- Lambda ----------------
   ControllerFunction:
