@@ -1,0 +1,5 @@
+﻿label,exp,operator,datetime,job_id,status,workers,chunk,market,frames,samples,first_task_latency_sec,render_sec,total_sec,avg_task_sec,p90_task_sec,worker_hours,instance_hours,est_cost_usd,utilization,peak_active,retries,failed_tasks,change_at_sec,change_to,response_sec,notes
+exp04_up_r1,exp04,,2026-11-29 20:10,job-600817baf7d84a4d8884ed00c1358c50,SUCCEEDED,1,1,spot,120,,,,983.1,,,,,,,,0,,516,4,93.5,switch 516s → reached 610s（從 job 送出算）；tasks/min 3.5 → 14.1
+exp04_down_r1,exp04,,2026-11-29 20:27,job-8f21c05b3b0d4c4dad1b567e965c2394,SUCCEEDED,4,1,spot,120,,,,1108.9,,,,,,,,0,,461,1,38.8,switch 461s → reached 500s（從 job 送出算）；tasks/min 13.9 → 4.3；縮減時 task 沒有被中斷
+exp04_up_r2,exp04,,2026-11-29 23:06,job-874f84a42637419f936a7575348d2c80,SUCCEEDED,1,1,spot,120,,,,977.7,,,,,,,,0,,502,4,94.6,switch 502s → reached 597s（從 job 送出算）；tasks/min 3.5 → 14.1
+exp04_down_r2,exp04,,2026-11-30 02:10,job-86b434fe1f1d420cb6a0fc0ebf2293c2,SUCCEEDED,4,1,spot,120,,,,1062.2,,,,,,,,0,,388,1,44.9,switch 388s → reached 433s（從 job 送出算）；tasks/min 13.7 → 3.9；縮減時 task 沒有被中斷；重跑，原本 11/29 23:23 那次被 queue budget 擋住

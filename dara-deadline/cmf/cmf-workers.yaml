@@ -1,0 +1,251 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  DARA customer-managed fleet workers for AWS Deadline Cloud. Creates an IAM role, a security
+  group with NO inbound rules, a launch template (Amazon Linux 2023 + Blender + Deadline worker
+  agent installed at boot) and an Auto Scaling group that starts at 0 instances (no cost until scaled up).
+
+Parameters:
+  FarmId:
+    Type: String
+  FleetId:
+    Type: String
+    Description: Customer-managed fleet id (fleet-...)
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Default VPC
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: >
+      ONE public subnet of the default VPC (workers need outbound internet; no inbound is opened).
+      Use a single subnet so the group never rebalances across zones (rebalancing can stop a busy worker,
+      and with an 8 vCPU quota there is no room for the extra instance it launches first).
+  Market:
+    Type: String
+    AllowedValues: [spot, on-demand]
+    Default: spot
+  InstanceType:
+    Type: String
+    Default: c6a.large
+    Description: One fixed type so every run gets the same CPU (AMD c6a, 2 vCPU / 4 GiB; 4 of them fit the 8 vCPU quota)
+  QueueId:
+    Type: String
+    Description: dara-queue id, used by the watchdog to see whether any job is active
+  BlenderUrl:
+    Type: String
+    Default: https://download.blender.org/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz
+  BlenderS3Uri:
+    Type: String
+    Default: ''
+    Description: Optional s3://bucket/key of the same tarball in ap-southeast-2 (faster, steadier boot than the internet download)
+  MaxWorkers:
+    Type: Number
+    Default: 4
+    Description: 4 x 2 vCPU = 8 vCPU, the account's EC2 quota per market
+  JobUser:
+    Type: String
+    Default: job-user
+    Description: Must match the queue's "run as" POSIX user (check the queue settings)
+  JobGroup:
+    Type: String
+    Default: job-user
+    Description: Must match the queue's "run as" POSIX group
+  LatestAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Conditions:
+  IsSpot: !Equals [!Ref Market, spot]
+  UseS3Blender: !Not [!Equals [!Ref BlenderS3Uri, '']]
+
+Resources:
+  WorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AWSDeadlineCloud-WorkerHost      # register worker, assume the fleet role
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore     # Session Manager instead of SSH
+      Policies:
+        - !If
+          - UseS3Blender
+          - PolicyName: read-blender-tarball
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action: s3:GetObject
+                  Resource: !Sub
+                    - 'arn:aws:s3:::${Path}'
+                    - Path: !Select [1, !Split ['s3://', !Ref BlenderS3Uri]]
+          - !Ref AWS::NoValue
+
+  WorkerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref WorkerRole]
+
+  WorkerSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: DARA workers - no inbound, outbound HTTPS/HTTP only
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: 'AWS APIs S3 pip'}
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: 'package mirrors'}
+
+  WorkerLT:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref LatestAmi
+        IamInstanceProfile: {Arn: !GetAtt WorkerProfile.Arn}
+        MetadataOptions: {HttpTokens: required}
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            AssociatePublicIpAddress: true
+            Groups: [!Ref WorkerSG]
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: 30, VolumeType: gp3, DeleteOnTermination: true}
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{Key: Name, Value: dara-cmf-worker}, {Key: Project, Value: DARA}]
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            exec > /var/log/dara-bootstrap.log 2>&1
+            echo "BOOT_START $(date -u +%FT%TZ)"
+            dnf install -y python3-pip tar xz libX11 libXi libXxf86vm libXfixes libXrender libxkbcommon libSM mesa-libGL
+            if [ -n "${BlenderS3Uri}" ]; then aws s3 cp "${BlenderS3Uri}" /tmp/blender.tar.xz; else curl -fsSL "${BlenderUrl}" -o /tmp/blender.tar.xz; fi
+            echo "BLENDER_DOWNLOADED $(date -u +%FT%TZ)"
+            mkdir -p /opt/blender
+            tar -xJf /tmp/blender.tar.xz -C /opt/blender --strip-components=1
+            ln -sf /opt/blender/blender /usr/local/bin/blender
+            blender --version | head -1
+            groupadd -f ${JobGroup}
+            id ${JobUser} || useradd -r -m -g ${JobGroup} ${JobUser}
+            python3 -m venv /opt/deadline/worker
+            /opt/deadline/worker/bin/pip install --upgrade pip deadline-cloud-worker-agent
+            /opt/deadline/worker/bin/install-deadline-worker -y \
+              --farm-id ${FarmId} --fleet-id ${FleetId} --region ${AWS::Region} \
+              --group ${JobGroup} --allow-shutdown --start
+            echo "BOOT_DONE $(date -u +%FT%TZ)"
+
+  WorkerASG:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      MinSize: '0'
+      MaxSize: !Ref MaxWorkers
+      DesiredCapacity: '0'
+      MaxInstanceLifetime: 86400          # no worker lives longer than 24 h
+      VPCZoneIdentifier: !Ref SubnetIds
+      MixedInstancesPolicy:
+        LaunchTemplate:
+          LaunchTemplateSpecification:
+            LaunchTemplateId: !Ref WorkerLT
+            Version: !GetAtt WorkerLT.LatestVersionNumber
+          Overrides:
+            - InstanceType: !Ref InstanceType
+        InstancesDistribution:
+          OnDemandBaseCapacity: 0
+          OnDemandPercentageAboveBaseCapacity: !If [IsSpot, 0, 100]
+          SpotAllocationStrategy: price-capacity-optimized
+      Tags:
+        - {Key: Project, Value: DARA, PropagateAtLaunch: true}
+
+  # Safety net 1: every night 02:00 Taipei (18:00 UTC) the group goes back to 0.
+  NightlyZero:
+    Type: AWS::AutoScaling::ScheduledAction
+    Properties:
+      AutoScalingGroupName: !Ref WorkerASG
+      Recurrence: '0 18 * * *'
+      MinSize: 0
+      DesiredCapacity: 0
+
+  # Safety net 2: every 10 minutes, if the queue has no active job (and none was created in the
+  # last 15 minutes), set the group to 0. Covers a crashed script, sleep, or an expired login.
+  WatchdogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: watchdog
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: deadline:ListJobs
+                Resource: !Sub 'arn:aws:deadline:${AWS::Region}:${AWS::AccountId}:farm/${FarmId}/queue/${QueueId}'
+              - Effect: Allow
+                Action: autoscaling:DescribeAutoScalingGroups
+                Resource: '*'
+              - Effect: Allow
+                Action: autoscaling:SetDesiredCapacity
+                Resource: !Sub 'arn:aws:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/${WorkerASG}'
+
+  Watchdog:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 60
+      Role: !GetAtt WatchdogRole.Arn
+      Environment:
+        Variables: {FARM_ID: !Ref FarmId, QUEUE_ID: !Ref QueueId, ASG: !Ref WorkerASG}
+      Code:
+        ZipFile: |
+          import os, datetime, boto3
+          ACTIVE = {"PENDING", "READY", "ASSIGNED", "STARTING", "SCHEDULED", "RUNNING", "INTERRUPTING"}
+          def handler(event, context):
+              asc = boto3.client("autoscaling")
+              g = asc.describe_auto_scaling_groups(AutoScalingGroupNames=[os.environ["ASG"]])["AutoScalingGroups"][0]
+              if g["DesiredCapacity"] == 0:
+                  return "already 0"
+              d = boto3.client("deadline")
+              now = datetime.datetime.now(datetime.timezone.utc)
+              kw, token = dict(farmId=os.environ["FARM_ID"], queueId=os.environ["QUEUE_ID"]), None
+              while True:
+                  r = d.list_jobs(**kw, **({"nextToken": token} if token else {}))
+                  for j in r.get("jobs", []):
+                      if j.get("taskRunStatus") in ACTIVE or (now - j["createdAt"]).total_seconds() < 900:
+                          return f"job {j['jobId']} active, keep {g['DesiredCapacity']}"
+                  token = r.get("nextToken")
+                  if not token:
+                      break
+              asc.set_desired_capacity(AutoScalingGroupName=os.environ["ASG"], DesiredCapacity=0, HonorCooldown=False)
+              print("no active job: set desired 0")
+              return "set 0"
+
+  WatchdogSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(10 minutes)
+      Targets: [{Arn: !GetAtt Watchdog.Arn, Id: watchdog}]
+
+  WatchdogPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Watchdog
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt WatchdogSchedule.Arn
+
+Outputs:
+  AsgName:
+    Value: !Ref WorkerASG
+  WorkerRoleArn:
+    Value: !GetAtt WorkerRole.Arn
+  SecurityGroupId:
+    Value: !Ref WorkerSG

@@ -1,0 +1,9 @@
+﻿label,exp,operator,datetime,job_id,status,workers,chunk,market,frames,samples,first_task_latency_sec,render_sec,total_sec,avg_task_sec,p90_task_sec,worker_hours,instance_hours,est_cost_usd,utilization,peak_active,retries,failed_tasks,change_at_sec,change_to,response_sec,notes
+exp01_w1_r1,exp01,,2026-11-29 18:10,job-67c2913b42f24024bf33713f9f085e42,SUCCEEDED,1,1,spot,120,,88.2,1981.4,2070.1,16.5,,0.5523,,0.0346,0.993,1,0,,,,,
+exp01_w2_r1,exp01,,2026-11-29 18:45,job-caaae8a2ef794eae9342153725e25841,SUCCEEDED,2,1,spot,120,,81.9,1000.4,1083.4,16.4,,0.5513,,0.0362,0.989,2,0,,,,,
+exp01_w4_r1,exp01,,2026-11-29 19:05,job-e8646a8588e343f78b9c610e1166d58f,SUCCEEDED,4,1,spot,120,,87.9,536.7,624.8,16.3,,0.5519,,0.042,0.983,4,0,,,,,
+exp01_w1_r2,exp01,,2026-11-29 21:08,job-f7f815193ae04835a096d4e53aa18540,SUCCEEDED,1,1,spot,120,,91.1,1977.3,2068.7,16.4,,0.551,,0.0346,0.993,1,0,,,,,
+exp01_w2_r2,exp01,,2026-11-29 21:43,job-8025e927c2364175b60ece26ede04499,SUCCEEDED,2,1,spot,120,,81.2,998.2,1080.3,16.3,,0.5504,,0.0362,0.99,2,0,,,,,
+exp01_w4_r2,exp01,,2026-11-29 22:02,job-38c3e72a4e494d9f82441b1ee53983d9,SUCCEEDED,4,1,spot,120,,87.7,533.7,621.9,16.3,,0.5514,,0.0417,0.983,4,0,,,,,
+exp01_w8_r1,exp01,,,,NOT_RUN,8,1,spot,120,,,,,,,,,,,,,,,,,vCPU 配額不足
+exp01_w8_r2,exp01,,,,NOT_RUN,8,1,spot,120,,,,,,,,,,,,,,,,,vCPU 配額不足

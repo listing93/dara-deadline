@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DARA 渲染控制台</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <strong>DARA</strong>
+      <span>Deadline-Aware Resource Allocation · AWS Deadline Cloud</span>
+    </div>
+    <div class="topbar-right">
+      <span id="conn" class="pill">未連線</span>
+      <button id="btn-settings" class="ghost">設定</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel jobs">
+      <div class="panel-head">
+        <h2>Jobs</h2>
+        <button id="btn-refresh" class="ghost small">重新整理</button>
+      </div>
+      <p class="hint">用 <code>python experiments/run.py</code> 或 Blender submitter 送出 job，這裡會自動出現。</p>
+      <div id="job-list" class="job-list"><p class="empty">載入中…</p></div>
+    </section>
+
+    <section class="panel detail" id="detail">
+      <p class="empty">← 選一個 job 查看進度，並設定 deadline / budget 交給 DARA 管理</p>
+    </section>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog" class="settings-form">
+      <h3>連線設定</h3>
+      <label>API URL<input id="set-api" placeholder="https://xxxx.execute-api.us-west-2.amazonaws.com"></label>
+      <label>API token<input id="set-token" type="password" placeholder="deploy.ps1 印出的 token"></label>
+      <p class="hint">token 只存在這台電腦的瀏覽器。網址加上 <code>?mock=1</code> 可以用假資料開發畫面。</p>
+      <menu>
+        <button value="cancel" class="ghost">取消</button>
+        <button id="set-save" value="ok">儲存</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="confirm">
+    <form method="dialog" class="confirm-form">
+      <h3>DARA 預估</h3>
+      <p class="muted" data-c="mode"></p>
+      <div class="est">
+        <div><span>使用 worker</span><b data-c="n"></b></div>
+        <div><span>預估還要</span><b data-c="time"></b><small data-c="finish"></small></div>
+        <div><span>預估總費用</span><b data-c="cost"></b><small data-c="spent"></small></div>
+      </div>
+      <p class="compare" data-c="other"></p>
+      <p class="hint">預估是依目前進度和效能模型算出來的。開始後 DARA 每分鐘會依實際進度重新計算，並調整 worker 數。</p>
+      <menu>
+        <button value="cancel" class="ghost">取消</button>
+        <button value="ok" data-c="ok">確認開始</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <template id="tpl-detail">
+    <div class="detail-head">
+      <div>
+        <h2 data-f="name"></h2>
+        <code data-f="job_id" class="muted"></code>
+      </div>
+      <span data-f="status" class="badge"></span>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><span>進度</span><b data-f="progress"></b><div class="bar"><i data-f="bar"></i></div></div>
+      <div class="kpi"><span>Worker（實際 / 上限）</span><b data-f="workers"></b><small data-f="fleet"></small></div>
+      <div class="kpi"><span>預測完成</span><b data-f="eta"></b><small data-f="eta-vs"></small></div>
+      <div class="kpi"><span>費用（已花 / 預測總額）</span><b data-f="cost"></b><small data-f="cost-vs"></small></div>
+    </div>
+
+    <div class="chart-wrap">
+      <div class="chart-title">Worker 數與進度（每分鐘一筆 DARA 紀錄）</div>
+      <div data-f="chart" class="chart"></div>
+      <div class="legend"><i class="l-set"></i>DARA 設定上限 <i class="l-act"></i>實際 worker <i class="l-prog"></i>進度 % <i class="l-dl"></i>deadline</div>
+    </div>
+
+    <div class="grid2">
+      <form class="card" data-f="policy-form">
+        <h3>DARA 自動調整</h3>
+        <div data-f="policy-state" class="policy-state"></div>
+        <p class="hint">選一個優先目標，按「開始」後 DARA 會先估算時間和費用，確認後才會開始調整 worker。</p>
+        <div class="choices">
+          <label class="choice">
+            <input type="radio" name="mode" value="cost" checked>
+            <span><b>省錢優先</b><small>總費用最低。費用差不多（5% 內）時，選比較快的</small></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="mode" value="time">
+            <span><b>省時優先</b><small>最快完成。時間差不多（5% 內）時，選比較便宜的</small></span>
+          </label>
+        </div>
+        <div class="actions">
+          <button type="submit" data-f="start">開始</button>
+          <button type="button" data-f="stop" class="ghost danger" hidden>停止 DARA</button>
+        </div>
+        <p data-f="form-msg" class="msg"></p>
+      </form>
+
+      <div class="card">
+        <h3>最新一次決策：候選方案</h3>
+        <p data-f="reason" class="reason"></p>
+        <table class="tbl"><thead data-f="cands-head"></thead><tbody data-f="cands"></tbody></table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>決策紀錄</h3>
+      <div class="tbl-scroll">
+        <table class="tbl"><thead><tr><th>時間</th><th>上限</th><th>實際</th><th>完成</th><th>預測完成</th><th>預測費用</th><th>風險</th><th>理由</th></tr></thead>
+          <tbody data-f="logs"></tbody></table>
+      </div>
+    </div>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>

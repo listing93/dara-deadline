@@ -1,0 +1,5 @@
+deadline>=0.60,<0.61
+boto3>=1.35
+botocore[crt]
+pyyaml>=6
+matplotlib>=3.8

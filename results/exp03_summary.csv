@@ -1,0 +1,5 @@
+﻿label,exp,operator,datetime,job_id,status,workers,chunk,market,frames,samples,first_task_latency_sec,render_sec,total_sec,avg_task_sec,p90_task_sec,worker_hours,instance_hours,est_cost_usd,utilization,peak_active,retries,failed_tasks,change_at_sec,change_to,response_sec,notes
+exp03_spot_r1,exp03,,2026-11-29 19:47,job-1d089724af074937bee65aef30a2d944,SUCCEEDED,4,1,spot,120,,154.4,,649.4,,,0.5557,,0.0437,,,0,0,,,,Spot 中斷：無
+exp03_ondemand_r1,exp03,,2026-11-29 19:59,job-468369781a0b40cabd60dcbd03719cc2,SUCCEEDED,4,1,on-demand,120,,87.8,,587.4,,,0.5553,,0.0788,,,0,0,,,,
+exp03_spot_r2,exp03,,2026-11-29 22:44,job-ef7dfe13bbf94534ad05bf44e6929e87,SUCCEEDED,4,1,spot,120,,153.7,,648.5,,,0.5542,,0.0437,,,0,0,,,,Spot 中斷：無
+exp03_ondemand_r2,exp03,,2026-11-29 22:56,job-ed3df58de4464cceaf1fe8de03f133f5,SUCCEEDED,4,1,on-demand,120,,83.9,,582.5,,,0.5526,,0.0782,,,0,0,,,,

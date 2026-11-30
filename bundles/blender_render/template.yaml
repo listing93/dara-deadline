@@ -1,0 +1,133 @@
+specificationVersion: 'jobtemplate-2023-09'
+name: 'DARA {{Param.RunLabel}}'
+description: |
+  DARA 實驗用的 Blender 渲染 job。
+  Render step：每個 task 渲染一個 chunk（ChunkSize 格）。
+  Encode step：所有 Render task 完成後，用 ffmpeg 把 PNG 接成 MP4（MakeVideo=true 才做）。
+
+parameterDefinitions:
+- name: BlendFile
+  type: PATH
+  objectType: FILE
+  dataFlow: IN
+  description: 要渲染的 .blend 檔
+  userInterface:
+    control: CHOOSE_INPUT_FILE
+    label: Blend file
+    fileFilters:
+    - label: Blender files
+      patterns: ['*.blend']
+- name: OutputDir
+  type: PATH
+  objectType: DIRECTORY
+  dataFlow: OUT
+  default: './output'
+  description: 輸出的 PNG / MP4 資料夾
+- name: FrameStart
+  type: INT
+  default: 1
+  minValue: 0
+- name: FrameEnd
+  type: INT
+  default: 120
+  minValue: 0
+- name: ChunkSize
+  type: INT
+  default: 1
+  minValue: 1
+  maxValue: 1000
+  description: 每個 task 渲染幾格（EXP 02 會改這個）
+- name: Samples
+  type: INT
+  default: 32
+  minValue: 1
+- name: ResX
+  type: INT
+  default: 640
+- name: ResY
+  type: INT
+  default: 360
+- name: Fps
+  type: INT
+  default: 24
+- name: MakeVideo
+  type: STRING
+  default: 'false'
+  allowedValues: ['true', 'false']
+  description: true 時 Encode step 會產生 video.mp4（需要 ffmpeg，見說明文件）
+- name: RunLabel
+  type: STRING
+  default: 'test'
+  description: 實驗標籤，例如 exp01_w4_r1
+
+steps:
+- name: Render
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: ChunkStart
+      type: INT
+      range: '{{Param.FrameStart}}-{{Param.FrameEnd}}:{{Param.ChunkSize}}'
+  script:
+    actions:
+      onRun:
+        command: bash
+        args: ['{{Task.File.Run}}']
+    embeddedFiles:
+    - name: Setup
+      type: TEXT
+      filename: dara_setup.py
+      data: |
+        # 每次渲染前強制套用相同設定，確保所有實驗條件一致
+        import bpy
+        s = bpy.context.scene
+        s.render.engine = 'CYCLES'
+        s.cycles.device = 'CPU'
+        s.cycles.samples = {{Param.Samples}}
+        s.render.resolution_x = {{Param.ResX}}
+        s.render.resolution_y = {{Param.ResY}}
+        s.render.resolution_percentage = 100
+        s.render.use_overwrite = True
+        print("DARA setup: CYCLES CPU samples={{Param.Samples}} res={{Param.ResX}}x{{Param.ResY}}")
+    - name: Run
+      type: TEXT
+      runnable: true
+      data: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        START={{Task.Param.ChunkStart}}
+        END=$(( START + {{Param.ChunkSize}} - 1 ))
+        if [ "$END" -gt {{Param.FrameEnd}} ]; then END={{Param.FrameEnd}}; fi
+        mkdir -p "{{Param.OutputDir}}"
+        echo "DARA chunk ${START}-${END} host=$(hostname) cpus=$(nproc)"
+        blender -b "{{Param.BlendFile}}" \
+          --python "{{Task.File.Setup}}" \
+          -o "{{Param.OutputDir}}/frame_####" -F PNG \
+          -s "$START" -e "$END" -a
+
+- name: Encode
+  dependencies:
+  - dependsOn: Render
+  script:
+    actions:
+      onRun:
+        command: bash
+        args: ['{{Task.File.Encode}}']
+    embeddedFiles:
+    - name: Encode
+      type: TEXT
+      runnable: true
+      data: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [ "{{Param.MakeVideo}}" != "true" ]; then
+          echo "MakeVideo=false，略過 MP4（實驗時建議關閉，避免影響時間量測）"
+          exit 0
+        fi
+        if ! command -v ffmpeg >/dev/null 2>&1; then
+          echo "找不到 ffmpeg：請把 CondaPackages 設成 'blender ffmpeg'、CondaChannels 設成 'deadline-cloud conda-forge'"
+          exit 1
+        fi
+        cd "{{Param.OutputDir}}"
+        ffmpeg -y -framerate {{Param.Fps}} -start_number {{Param.FrameStart}} \
+          -i frame_%04d.png -c:v libx264 -pix_fmt yuv420p video.mp4
+        ls -l video.mp4

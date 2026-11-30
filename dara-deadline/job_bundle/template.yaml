@@ -1,0 +1,63 @@
+specificationVersion: 'jobtemplate-2023-09'
+name: '{{Param.JobName}}'
+description: DARA benchmark render (Blender, CPU, chunked frames)
+parameterDefinitions:
+- name: JobName
+  type: STRING
+  default: dara-render
+- name: SceneFile
+  type: PATH
+  objectType: FILE
+  dataFlow: IN
+- name: OutputDir
+  type: PATH
+  objectType: DIRECTORY
+  dataFlow: OUT
+  default: ./output
+- name: FrameStart
+  type: INT
+  default: 1
+- name: FrameEnd
+  type: INT
+  default: 120
+- name: ChunkSize
+  type: INT
+  minValue: 1
+  default: 1
+- name: Samples
+  type: INT
+  minValue: 1
+  default: 32
+# Read by the queue's default conda environment to install Blender on the worker.
+- name: CondaPackages
+  type: STRING
+  default: blender
+- name: CondaChannels
+  type: STRING
+  default: deadline-cloud
+steps:
+- name: Render
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: ChunkStart
+      type: INT
+      range: '{{Param.FrameStart}}-{{Param.FrameEnd}}:{{Param.ChunkSize}}'
+  script:
+    actions:
+      onRun:
+        command: bash
+        args: ['{{Task.File.Run}}']
+    embeddedFiles:
+    - name: Run
+      type: TEXT
+      data: |
+        set -euo pipefail
+        S={{Task.Param.ChunkStart}}
+        E=$((S + {{Param.ChunkSize}} - 1))
+        if [ "$E" -gt {{Param.FrameEnd}} ]; then E={{Param.FrameEnd}}; fi
+        mkdir -p '{{Param.OutputDir}}'
+        echo "DARA chunk frames $S-$E"
+        blender --version | head -1
+        blender -b '{{Param.SceneFile}}' \
+          --python-expr "import bpy; s=bpy.context.scene; s.cycles.device='CPU'; s.cycles.samples={{Param.Samples}}; s.cycles.use_adaptive_sampling=False; s.cycles.use_denoising=False" \
+          -o '{{Param.OutputDir}}/frame_####' -F PNG -x 1 -s "$S" -e "$E" -a

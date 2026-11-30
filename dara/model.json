@@ -1,0 +1,23 @@
+{
+  "version": "fit-20261130-1356",
+  "sec_per_frame": 11.38,
+  "chunk_overhead_sec": 4.96,
+  "boot_sec": 94.0,
+  "idle_tail_sec": 60.0,
+  "price_per_worker_hour": 0.06,
+  "efficiency": {
+    "1": 1.0,
+    "2": 0.99,
+    "4": 0.925
+  },
+  "safety_margin": 0.1,
+  "cooldown_sec": 180,
+  "min_observed_tasks": 3,
+  "priority_tolerance": 0.05,
+  "fitted_from": {
+    "exp01": 6,
+    "exp02": 6,
+    "exp04": 4
+  },
+  "backtest_mape_pct": 4.1
+}

@@ -1,0 +1,27 @@
+{
+  "region": "ap-southeast-2",
+  "profile": "dara",
+  "operator": "A",
+  "farm_id": "",
+  "queue_id": "",
+  "fleet_id": "",
+  "fleet_id_ondemand": "",
+  "asg_name": "",
+  "asg_name_ondemand": "",
+  "fleet_market": "spot",
+  "scene_file": "",
+  "frame_start": 1,
+  "frame_end": 120,
+  "samples": 32,
+  "conda_packages": "blender",
+  "conda_channels": "deadline-cloud",
+  "price_per_worker_hour": {
+    "spot": 0.06,
+    "on-demand": 0.12
+  },
+  "est_startup_sec": 360,
+  "poll_sec": 15,
+  "cold_start_timeout_sec": 1800,
+  "max_retries_per_task": 2,
+  "max_failed_tasks": 10
+}

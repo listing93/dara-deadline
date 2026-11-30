@@ -1,0 +1,29 @@
+{
+  "region": "ap-southeast-2",
+  "profile": "dara",
+
+  "farm_id": "farm-請填入",
+  "queue_id": "queue-請填入",
+  "fleet_id": "fleet-請填入(主要 fleet，Spot)",
+  "fleet_id_ondemand": "",
+  "asg_name": "",
+
+  "scene_file": "C:/Users/你的帳號/AWS_project/scenes/dara_test.blend",
+  "conda_packages": "blender",
+  "frame_start": 1,
+  "frame_end": 120,
+  "samples": 32,
+  "res_x": 640,
+  "res_y": 360,
+
+  "price_per_worker_hour": {
+    "spot": 0.06,
+    "on-demand": 0.12
+  },
+  "fleet_market": "spot",
+
+  "dara_table": "",
+  "api_url": "",
+  "api_token": "",
+  "site_url": ""
+}

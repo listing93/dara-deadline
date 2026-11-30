@@ -1,0 +1,285 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  DARA - Deadline-Aware Resource Allocation for AWS Deadline Cloud.
+  DynamoDB + 2 Lambda (API / controller) + HTTP API + EventBridge (every minute)
+  + optional S3/CloudFront static site. Deploy with infra/deploy.ps1.
+
+Parameters:
+  FarmId:
+    Type: String
+  QueueId:
+    Type: String
+  ApiToken:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+  PricePerWorkerHour:
+    Type: String
+    Default: '0'
+    Description: fallback price used when the model has no price
+  ControllerEnabled:
+    Type: String
+    AllowedValues: ['ENABLED', 'DISABLED']
+    Default: 'ENABLED'
+  AsgName:
+    Type: String
+    Default: ''
+    Description: >
+      Customer-managed fleet only - the EC2 Auto Scaling group that provides the workers.
+      DARA sets its desired capacity and stops idle instances. Leave empty for a service-managed fleet.
+  FleetId:
+    Type: String
+    Default: ''
+    Description: fleet of the ASG above (used to tell idle instances from busy ones)
+  EnableCloudFront:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+
+Conditions:
+  UseCloudFront: !Equals [!Ref EnableCloudFront, 'true']
+  HasAsg: !Not [!Equals [!Ref AsgName, '']]
+
+Resources:
+  # ---------------- data ----------------
+  DaraTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - { Key: project, Value: dara }
+
+  # ---------------- IAM ----------------
+  LambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: dara-access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - deadline:GetJob
+                  - deadline:UpdateJob
+                  - deadline:ListJobs
+                  - deadline:SearchJobs
+                  - deadline:ListSteps
+                  - deadline:ListTasks
+                  - deadline:ListSessions
+                  - deadline:ListWorkers
+                  - deadline:GetFleet
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                Resource: !GetAtt DaraTable.Arn
+              - !If
+                - HasAsg
+                - Effect: Allow
+                  Action: autoscaling:DescribeAutoScalingGroups
+                  Resource: '*'
+                - !Ref AWS::NoValue
+              - !If
+                - HasAsg
+                - Effect: Allow
+                  Action:
+                    - autoscaling:SetDesiredCapacity
+                    - autoscaling:UpdateAutoScalingGroup
+                    - autoscaling:TerminateInstanceInAutoScalingGroup
+                  Resource: !Sub 'arn:aws:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/${AsgName}'
+                - !Ref AWS::NoValue
+
+  # ---------------- Lambda ----------------
+  ControllerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: DARA controller - adjusts Deadline Cloud job maxWorkerCount (and the CMF Auto Scaling group) every minute
+      Runtime: python3.13
+      Handler: dara.controller.handler
+      Code: ../build/lambda
+      Role: !GetAtt LambdaRole.Arn
+      Timeout: 55
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DaraTable
+          FARM_ID: !Ref FarmId
+          QUEUE_ID: !Ref QueueId
+          PRICE_PER_WORKER_HOUR: !Ref PricePerWorkerHour
+          ASG_NAME: !Ref AsgName
+          FLEET_ID: !Ref FleetId
+      Tags:
+        - { Key: project, Value: dara }
+
+  ControllerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ControllerFunction}
+      RetentionInDays: 14
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: DARA REST API
+      Runtime: python3.13
+      Handler: dara.api.handler
+      Code: ../build/lambda
+      Role: !GetAtt LambdaRole.Arn
+      Timeout: 29
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DaraTable
+          FARM_ID: !Ref FarmId
+          QUEUE_ID: !Ref QueueId
+          PRICE_PER_WORKER_HOUR: !Ref PricePerWorkerHour
+          API_TOKEN: !Ref ApiToken
+          ASG_NAME: !Ref AsgName
+          FLEET_ID: !Ref FleetId
+      Tags:
+        - { Key: project, Value: dara }
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ApiFunction}
+      RetentionInDays: 14
+
+  # ---------------- EventBridge：每分鐘跑 controller ----------------
+  ControllerSchedule:
+    Type: AWS::Events::Rule
+    DependsOn: ControllerLogs
+    Properties:
+      Description: Run DARA controller every minute
+      ScheduleExpression: rate(1 minute)
+      State: !Ref ControllerEnabled
+      Targets:
+        - Id: dara-controller
+          Arn: !GetAtt ControllerFunction.Arn
+
+  ControllerSchedulePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ControllerFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ControllerSchedule.Arn
+
+  # ---------------- API Gateway (HTTP API, quick create) ----------------
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: dara-api
+      ProtocolType: HTTP
+      Target: !GetAtt ApiFunction.Arn
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowMethods: [GET, PUT, POST, DELETE, OPTIONS]
+        AllowHeaders: [content-type, x-dara-token]
+        MaxAge: 600
+
+  ApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*
+
+  # ---------------- 網頁：S3 (private) + CloudFront ----------------
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Condition: UseCloudFront
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - { Key: project, Value: dara }
+
+  SiteOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Condition: UseCloudFront
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub dara-oac-${AWS::StackName}
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: UseCloudFront
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: DARA console
+        DefaultRootObject: index.html
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SiteOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad  # Managed-CachingDisabled（方便開發）
+          AllowedMethods: [GET, HEAD]
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: UseCloudFront
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub ${SiteBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}
+
+Outputs:
+  ApiUrl:
+    Value: !GetAtt HttpApi.ApiEndpoint
+  TableName:
+    Value: !Ref DaraTable
+  ControllerFunctionName:
+    Value: !Ref ControllerFunction
+  ControllerRuleName:
+    Value: !Ref ControllerSchedule
+  SiteBucketName:
+    Condition: UseCloudFront
+    Value: !Ref SiteBucket
+  SiteUrl:
+    Condition: UseCloudFront
+    Value: !Sub https://${SiteDistribution.DomainName}

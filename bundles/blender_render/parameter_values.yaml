@@ -1,0 +1,5 @@
+parameterValues:
+# queue environment（conda）的參數：要裝哪些套件
+# 第一次測試後，請到 log 看實際的 Blender 版本，然後改成固定版本，例如 blender=5.0
+- name: CondaPackages
+  value: blender

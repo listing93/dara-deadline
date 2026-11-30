@@ -1,0 +1,3 @@
+boto3>=1.40
+deadline[gui]>=0.60
+matplotlib>=3.8

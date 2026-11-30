@@ -1,0 +1,4 @@
+config.json
+renders/
+.venv/
+__pycache__/

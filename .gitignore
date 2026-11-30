@@ -1,0 +1,10 @@
+config.json
+build/
+renders/
+__pycache__/
+*.pyc
+.venv/
+
+# 實驗結果：summary CSV 和報告要共用，執行紀錄和時間序列留在本機
+results/run_log.txt
+results/exp0*/
