@@ -3,6 +3,7 @@
 在 **AWS Deadline Cloud** 上渲染 Blender 動畫時，DARA 會根據使用者給的 **deadline**、**budget** 和**即時進度**，每分鐘自動調整 job 的 worker 上限（`maxWorkerCount`）。目標是同一個 job 要準時完成，同時盡量省錢。
 
 - 實驗操作手冊（EXP 01～05，含紀錄表）：[docs/EXPERIMENT_GUIDE.md](docs/EXPERIMENT_GUIDE.md)
+- Demo 影片（1 分 47 秒，一個真實的 10 格 job，等待的部分快轉 5～10 倍）：[demo_video/dara_demo.mp4](demo_video/dara_demo.mp4)
 - 本文件：系統架構、程式碼說明、部署方式
 
 ---
@@ -87,6 +88,7 @@ AWS_project/
 ├─ scripts/                   ← 產生測試場景
 ├─ tests/                     ← 單元測試（不需要 AWS）
 ├─ results/                   ← （執行後產生）實驗 CSV、報告
+├─ demo_video/                ← Demo 影片
 └─ renders/                   ← （執行後產生）下載的渲染結果
 ```
 
